@@ -33,16 +33,26 @@ def _load(model: str, dataset: str) -> pd.DataFrame | None:
     return pd.read_parquet(f) if f.exists() else None
 
 
+def pair_key(frames: list[pd.DataFrame]) -> list[str]:
+    """Columns that identify a pair: (post, Δ reply, non-Δ reply) when saved, else the post."""
+    if all({"pos_id", "neg_id"} <= set(f.columns) for f in frames):
+        return ["post_id", "pos_id", "neg_id"]
+    return ["post_id"]
+
+
 def fit(models: list[str]) -> tuple[np.ndarray, dict[str, tuple[float, float]]]:
     vals = [_load(m, "val") for m in models]
     if any(v is None for v in vals):
         raise FileNotFoundError(f"every model needs val predictions: {models}")
-    v = vals[0][["post_id"]].copy()
+    key = pair_key(vals)
+    v = vals[0][key].copy()
     stats = {}
     for m, p in zip(models, vals):
         allv = np.r_[p.pos_score, p.neg_score]
         stats[m] = (float(allv.mean()), float(allv.std()) or 1.0)
-        p = p.set_index("post_id").loc[v.post_id]
+        p = v[key].merge(p, on=key, how="left", validate="one_to_one")
+        if p.pos_score.isna().any():
+            raise ValueError(f"{m}: val predictions do not cover the same pairs as {models[0]}")
         v[m] = ((p.pos_score - p.neg_score) / stats[m][1]).to_numpy()
     d = v[models].to_numpy()
     x, y = np.r_[d, -d], np.r_[np.ones(len(d)), np.zeros(len(d))]
@@ -71,7 +81,7 @@ def run(models: list[str], name: str | None = None) -> str:
     for ds in ["val"]:
         frames = [_load(m, ds) for m in models]
         if all(f is not None for f in frames):
-            pred = fuse(models, w, stats, frames, ["pos_score", "neg_score"], ["post_id"])
+            pred = fuse(models, w, stats, frames, ["pos_score", "neg_score"], pair_key(frames))
             log.info(f"{name} {ds} {save(name, ds, pred, M.per_pair_metrics(pred.pos_score, pred.neg_score))}")
     for s in POOL_SETTINGS:
         ds = f"pools_{s}"

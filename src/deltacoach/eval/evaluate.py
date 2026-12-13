@@ -71,7 +71,10 @@ def run_pairs(scorer, name, df):
         return None
     s = scorer.score(pos + neg)
     sp, sn = s[: len(pos)], s[len(pos) :]
-    pred = pd.DataFrame({"post_id": df.post_id, "pos_score": sp, "neg_score": sn})
+    pred = pd.DataFrame({"post_id": df.post_id.to_numpy(), "pos_score": sp, "neg_score": sn})
+    for c in ("pos_id", "neg_id"):  # a post can give several pairs; these identify each one
+        if c in df:
+            pred[c] = df[c].to_numpy()
     per = M.per_pair_metrics(sp, sn)
     return pred, per
 
@@ -146,7 +149,7 @@ HEADLINE_ORDER = [
 
 
 def _headline(table: dict, models: list[str], reference: str) -> list[str]:
-    """One row per model: pairwise accuracy on the 2024-25 pairs and Hit@3 on each 2026 pool setting."""
+    """One row per model: pairwise accuracy on the val pairs and Hit@3 on each 2026 pool setting."""
     cols = [("val", "pair_acc", "val pairs (model selection): pair acc")] + [
         (f"pools_{s}", "hit@3", f"2026 {s}: Hit@3") for s in POOL_SETTINGS
     ]
@@ -161,7 +164,7 @@ def _headline(table: dict, models: list[str], reference: str) -> list[str]:
     return [
         "## Headline",
         "",
-        "Mean over posts (pairs for 2024-25); CIs and paired tests below. `upvotes_posthoc` uses final upvotes,",
+        "Mean over posts (over pairs for val, which is used for model selection); CIs and paired tests below. `upvotes_posthoc` uses final upvotes,",
         "known only after the fact (reference, not a usable baseline).",
         "",
         pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True),

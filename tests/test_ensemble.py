@@ -47,3 +47,25 @@ def test_fusion_weights_follow_signal_and_outputs_align(tmp_path, monkeypatch):
     assert list(pred.post_id.unique()) == list(strong.post_id.unique())  # per-item arrays stay paired
     per = np.load(tmp_path / "predictions" / name / "pools_random_per_item.npz")
     assert len(per["hit@3"]) == 60 and per["hit@3"].mean() > 0.6
+
+
+def test_fit_aligns_several_pairs_per_post(tmp_path, monkeypatch):
+    monkeypatch.setattr(ENS, "PRED", tmp_path)
+    rng = np.random.default_rng(1)
+    n = 300  # 100 posts x 3 pairs; the second model saved its rows in another order
+    base = pd.DataFrame(
+        {
+            "post_id": [str(i // 3) for i in range(n)],
+            "pos_id": [f"p{i // 3}" for i in range(n)],
+            "neg_id": [f"n{i}" for i in range(n)],
+        }
+    )
+    margin = rng.normal(size=n)
+    for model, signal, order in (("a", margin, np.arange(n)), ("b", margin, rng.permutation(n))):
+        d = tmp_path / model
+        d.mkdir()
+        df = base.assign(pos_score=signal + 0.5, neg_score=0.0).iloc[order]
+        df.to_parquet(d / "val.parquet")
+    w, _ = ENS.fit(["a", "b"])
+    assert ENS.pair_key([base]) == ["post_id", "pos_id", "neg_id"]
+    assert np.isfinite(w).all() and abs(w[0] - w[1]) < 1e-6  # identical scores once aligned

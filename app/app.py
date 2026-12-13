@@ -30,6 +30,9 @@ def load():
         # Score the validation replies once (~1 min on GPU, longer on CPU) and cache next to the weights.
         _, va = load_train_val()
         pos, neg = pairs_to_examples(va)
+        if "pos_id" in va:  # a reply can appear in several pairs: count each real reply once
+            pos = [e for e, dup in zip(pos, va.pos_id.duplicated()) if not dup]
+            neg = [e for e, dup in zip(neg, va.neg_id.duplicated()) if not dup]
         s = scorer.score(pos + neg)
         np.savez(ref_file, pos=s[: len(pos)], neg=s[len(pos) :])
     ref = np.load(ref_file)
