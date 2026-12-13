@@ -4,6 +4,10 @@
     python -m deltacoach.data.crawl list-arctic --after 2026-01-01 --before 2026-07-01
     python -m deltacoach.data.crawl threads [--after 2026-01-01] [--min-age-days 7] [--ids-file f]
     python -m deltacoach.data.crawl parse
+    # training crawl, kept separate from the test crawl:
+    python -m deltacoach.data.crawl list-arctic --tag train --flair "Delta(s) from OP" --after 2022-01-01 --before 2024-06-01
+    python -m deltacoach.data.crawl threads --tag train --flair Delta
+    python -m deltacoach.data.crawl parse --tag train
 
 Reddit listings only reach ~1000 posts back, so older post ids come from
 Arctic Shift (list-arctic) or from an existing dataset (--ids-file);
@@ -19,7 +23,7 @@ from datetime import datetime, timezone
 import requests
 
 from ..log import get_logger
-from ..paths import LISTING_FILE, REDDIT_POSTS, THREADS_DIR, ensure_dirs
+from ..paths import crawl_paths, ensure_dirs
 from .labels import label_thread
 from .reddit_api import RedditClient
 
@@ -44,22 +48,23 @@ def day(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
 
 
-def load_listing():
+def load_listing(listing):
     rows = {}
-    if LISTING_FILE.exists():
-        with LISTING_FILE.open() as f:
+    if listing.exists():
+        with listing.open() as f:
             for line in f:
                 r = json.loads(line)
                 rows[r["id"]] = r
     return rows
 
 
-def save_listing(rows):
-    tmp = LISTING_FILE.with_suffix(".tmp")
+def save_listing(rows, listing):
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    tmp = listing.with_suffix(".tmp")
     with tmp.open("w") as f:
         for r in sorted(rows.values(), key=lambda r: r["created_utc"]):
             f.write(json.dumps(r) + "\n")
-    os.replace(tmp, LISTING_FILE)
+    os.replace(tmp, listing)
 
 
 def listing_row(p, source):
@@ -72,7 +77,8 @@ def listing_row(p, source):
 # --------------------------------------------------------------------- list
 def cmd_list(args):
     client = RedditClient()
-    rows = load_listing()
+    listing, _, _ = crawl_paths(args.tag)
+    rows = load_listing(listing)
     for name in args.sources.split(","):
         path, params = SOURCES[name]
         got = [listing_row(p, name) for p in client.iter_listing(path, params)]
@@ -83,15 +89,20 @@ def cmd_list(args):
             )
         span = f"{day(min(r['created_utc'] for r in got))} -> {day(max(r['created_utc'] for r in got))}" if got else "-"
         log.info(f"[{name}] {len(got)} posts ({span}), {new} new")
-    save_listing(rows)
-    log.info(f"listing total: {len(rows)} posts -> {LISTING_FILE}")
+    save_listing(rows, listing)
+    log.info(f"listing total: {len(rows)} posts -> {listing}")
 
 
 def cmd_list_arctic(args):
     """Historical post ids from Arctic Shift (no auth; heavily rate limited)."""
     base = "https://arctic-shift.photon-reddit.com/api/posts/search"
-    rows = load_listing()
-    after, end, n_new, fails = ts(args.after), ts(args.before), 0, 0
+    listing, _, _ = crawl_paths(args.tag)
+    rows = load_listing(listing)
+    after, end, n_new, fails, pages = ts(args.after), ts(args.before), 0, 0, 0
+    done = [r["created_utc"] for r in rows.values() if r.get("source") == "arctic" and after <= r["created_utc"] < end]
+    if done and args.resume:
+        after = int(max(done)) + 1
+        log.info(f"resuming after {day(after)} ({len(done)} posts already listed in range)")
     while after < end:
         r = requests.get(
             base,
@@ -104,6 +115,7 @@ def cmd_list_arctic(args):
                 "limit": 100,
                 "sort": "asc",
                 "fields": "id,created_utc,title,num_comments,link_flair_text,selftext",
+                **({"link_flair_text": args.flair} if args.flair else {}),
             },
         )
         data = r.json().get("data") if r.headers.get("content-type", "").startswith("application/json") else None
@@ -120,8 +132,11 @@ def cmd_list_arctic(args):
             break
         after = data[-1]["created_utc"] + 1
         log.info(f"  arctic: up to {day(after)}, +{n_new}")
+        pages += 1
+        if pages % 10 == 0:  # save as we go so `threads` can start on what is listed so far
+            save_listing(rows, listing)
         time.sleep(2)
-    save_listing(rows)
+    save_listing(rows, listing)
     log.info(f"arctic: {n_new} new posts; listing total {len(rows)}")
 
 
@@ -130,7 +145,7 @@ def select_ids(args):
     if args.ids_file:
         with open(args.ids_file) as f:
             return [line.strip() for line in f if line.strip()]
-    rows = load_listing().values()
+    rows = load_listing(crawl_paths(args.tag)[0]).values()
     lo = ts(args.after) if args.after else 0
     hi = min(ts(args.before) if args.before else 1 << 40, time.time() - args.min_age_days * 86400)
     keep = [
@@ -140,14 +155,17 @@ def select_ids(args):
         and (r.get("num_comments") or 0) >= args.min_comments
         and not r.get("removed_by_category")
         and (r.get("selftext") or "").strip() not in ("[removed]", "[deleted]")
+        and (not args.flair or args.flair.lower() in (r.get("link_flair_text") or "").lower())
     ]
-    return [r["id"] for r in sorted(keep, key=lambda r: r["created_utc"])]
+    return [r["id"] for r in sorted(keep, key=lambda r: r["created_utc"], reverse=args.newest_first)]
 
 
 def cmd_threads(args):
+    threads_dir = crawl_paths(args.tag)[1]
+    threads_dir.mkdir(parents=True, exist_ok=True)
     client = RedditClient()
     ids = select_ids(args)
-    todo = [i for i in ids if not (THREADS_DIR / f"{i}.json").exists()]
+    todo = [i for i in ids if not (threads_dir / f"{i}.json").exists()]
     n_cached = len(ids) - len(todo)
     if args.limit:
         todo = todo[: args.limit]
@@ -160,9 +178,9 @@ def cmd_threads(args):
             failed.append(pid)
             log.info(f"  ! {pid}: {e}")
             continue
-        tmp = THREADS_DIR / f"{pid}.tmp"
+        tmp = threads_dir / f"{pid}.tmp"
         tmp.write_text(json.dumps(th))
-        os.replace(tmp, THREADS_DIR / f"{pid}.json")
+        os.replace(tmp, threads_dir / f"{pid}.json")
         if k % 25 == 0 or k == len(todo):
             el = time.time() - t0
             log.info(
@@ -174,17 +192,18 @@ def cmd_threads(args):
 
 # -------------------------------------------------------------------- parse
 def cmd_parse(args):
-    files = sorted(THREADS_DIR.glob("*.json"))
+    _, threads_dir, posts_file = crawl_paths(args.tag)
+    files = sorted(threads_dir.glob("*.json"))
     n = n_delta = 0
-    tmp = REDDIT_POSTS.with_suffix(".tmp")
+    tmp = posts_file.with_suffix(".tmp")
     with tmp.open("w") as f:
         for p in files:
             rec = label_thread(json.loads(p.read_text()))
             f.write(json.dumps(rec) + "\n")
             n += 1
             n_delta += rec["n_delta_op"] > 0
-    os.replace(tmp, REDDIT_POSTS)
-    log.info(f"parsed {n} threads ({n_delta} with an OP delta on a top-level reply) -> {REDDIT_POSTS}")
+    os.replace(tmp, posts_file)
+    log.info(f"parsed {n} threads ({n_delta} with an OP delta on a top-level reply) -> {posts_file}")
 
 
 def main():
@@ -197,6 +216,8 @@ def main():
     a = sub.add_parser("list-arctic")
     a.add_argument("--after", required=True)
     a.add_argument("--before", required=True)
+    a.add_argument("--flair", help='server-side flair filter, e.g. "Delta(s) from OP"')
+    a.add_argument("--resume", action="store_true", help="continue after the newest post already listed")
     a.set_defaults(func=cmd_list_arctic)
     a = sub.add_parser("threads")
     a.add_argument("--after")
@@ -208,6 +229,10 @@ def main():
     a.set_defaults(func=cmd_threads)
     a = sub.add_parser("parse")
     a.set_defaults(func=cmd_parse)
+    for a in sub.choices.values():
+        a.add_argument("--tag", help='keep this crawl separate, e.g. "train" -> data/raw/reddit_train/')
+    sub.choices["threads"].add_argument("--flair", help='only posts whose flair contains this, e.g. "Delta"')
+    sub.choices["threads"].add_argument("--newest-first", action="store_true", help="crawl recent posts first")
     args = ap.parse_args()
     args.func(args)
 
