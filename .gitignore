@@ -1,0 +1,23 @@
+# secrets
+.env
+
+# generated data and models (reproduce with `make data` / `make train`)
+/data/
+/checkpoints/
+/results/predictions/
+/results/rewrites/scores_*.csv
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
