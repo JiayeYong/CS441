@@ -6,6 +6,7 @@
 python -m venv .venv && source .venv/bin/activate
 make setup          # editable install with ml, app, viz and dev extras
 cp .env.example .env
+pip install pre-commit && pre-commit install   # optional: ruff + hygiene checks on every commit
 ```
 
 ## Workflow
