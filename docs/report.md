@@ -1,6 +1,11 @@
 # DeltaCoach: Will Your Reply Change Their Mind?
 
-CS 441 final project report.
+CS 441 final project report, Fall 2026. Author: **Jiaye Yong** (individual project).
+
+* **Code**: <https://github.com/JiayeYong/CS441>
+* **Data**: every dataset as Reddit ids in [`data_ids/`](https://github.com/JiayeYong/CS441/tree/main/data_ids)
+  (text is re-crawled from the ids; §9), described in
+  [`docs/data_card.md`](https://github.com/JiayeYong/CS441/blob/main/docs/data_card.md).
 
 **Summary.** We built a model that scores how likely a reply to a r/changemyview post is to earn
 a Δ, trained on 10,320 reply pairs that we crawled from Reddit (2022–2024), and a test set of 511
@@ -22,15 +27,52 @@ non-Δ replies, plus 620 controlled edits of real Δ replies.
 * The app shows a percentile, a win probability against a typical non-Δ reply, and per-sentence
   contributions (§5.8).
 
-## 1. Task
+**Where the graded items are.**
+
+| Rubric item | Section |
+|---|---|
+| Goal and motivation; use case; ML formulation | §1.1; §1.2; §1.3 |
+| Baseline and proposed approach, design rationale; training and hyperparameters | §4.1–4.4; §4.2 (table) |
+| Data sources and collection; curation and organisation | §2; §2–3, [`data_card.md`](data_card.md), `data_ids/` |
+| Results; statistical significance; conclusions | §5.1, §5.4–5.6; §5.2; §5.3, §6, §7 |
+| Evaluation data collected by us (not an ML dataset) | §2.3, §3 |
+| Group attribution and contributions; links to code and data | §11; top of this report and §9 |
+
+## 1. Motivation, use case and task
+
+### 1.1 Goal and motivation
+
+Online debates are full of long replies that convince no one, while short, well-aimed ones
+sometimes do. DeltaCoach reads a r/changemyview post and a draft reply, predicts how likely the
+reply is to change the poster's mind, and shows which sentences help or hurt. We also want to find
+out what actually makes a reply persuasive. r/changemyview gives unusually clean evidence for that:
+when a reply changes the original poster's (OP's) view, OP awards it a **Δ (delta)** and a bot
+records it, so every thread contains real "this changed my mind" labels.
+
+### 1.2 Intended user and use case
+
+The user is someone who takes part in online discussions, or a student practising argumentative
+writing. Right before posting a reply, they paste the post and their draft into the app and get:
+(1) how the draft compares with real replies to similar posts (a percentile and the chance of
+out-ranking a typical reply that earned no Δ), and (2) the draft's sentences highlighted by how much
+each one raises or lowers the score. They can then cut the sentence that hurts, or add a concrete
+argument, and check again. The benefit is feedback on whether a reply is likely to persuade *this*
+poster, not just whether it sounds good to its author. Because users only need to tell stronger
+drafts from weaker ones, a good **ranking** matters more than a calibrated probability.
+
+### 1.3 Machine-learning formulation
+
+Persuasiveness depends on whether a reply answers the poster's actual reasoning, and on its tone and
+evidence, which fixed rules such as length or keywords cannot capture. We therefore learn it from
+thousands of replies that did or did not earn a Δ.
 
 Given a r/changemyview post (title + body) and a direct reply to it, predict how likely the
-reply is to earn a **Δ** from the original poster (OP), and show which sentences help or
-hurt. The app user pastes a post and a draft reply right before posting.
+reply is to earn a **Δ** from OP, and show which sentences help or hurt.
 
 * **Input**: post text and reply text (no usernames, timing or votes).
 * **Output**: a real-valued score; the app turns it into a percentile among real replies
   and a win probability against a typical non-Δ reply (§4.4), plus a score per sentence.
+* **Training signal**: pairs of a Δ reply and a non-Δ reply to the same post (pairwise ranking).
 * **Main metric**: Hit@3 — share of test posts where the real Δ reply is ranked in the top 3
   of a pool of 10 replies to the same post (random = 0.30). Also Hit@1, MRR, within-pool AUC,
   and pairwise accuracy on (Δ, non-Δ) pairs.
@@ -147,6 +189,15 @@ most outputs came back too short.
 
 ## 4. Methods
 
+**Design rationale.** The baselines test whether simple signals already solve the task: length
+(the obvious shortcut), reply timing and upvotes (attention rather than argument), and two linear
+models on interpretable features and on words. The proposed model is a **cross-encoder** that reads
+the post and the reply *together*, because our hypothesis (§1.3) is that a persuasive reply engages
+the poster's specific reasoning, which a model that sees the reply alone cannot judge. We train it
+with a **pairwise ranking loss** because Δ labels are only meaningful relative to other replies to the
+same post (whether OP read a reply at all is unknown) and because the evaluation is a ranking within
+a post. A **zero-shot LLM judge** shows what a general model achieves without any training data.
+
 ### 4.1 Baselines
 * **Random** (all scores tied; ties are scored as their expected value under random order).
 * **Length** (number of words) — the strongest simple rule on this data.
@@ -156,7 +207,9 @@ most outputs came back too short.
   hedges, certainty words, questions, second-person rate, rude words, evidence words, word
   overlap with the post, …) and **TF-IDF + LR** (reply word 1–2-grams + post–reply cosine).
   Both are trained *pairwise*: logistic regression on the feature difference
-  (Δ reply − non-Δ reply), which ranks replies within a post. C is chosen on val.
+  (Δ reply − non-Δ reply), which ranks replies within a post. The regularisation strength C is
+  chosen on val from {0.01, 0.1, 1, 10} (chosen: 0.01 for features, 0.1 for TF-IDF; TF-IDF uses
+  1–2-grams, min document frequency 5, sublinear tf).
 
 ### 4.2 Cross-encoder (proposed model)
 DeBERTa-v3 reads `[CLS] title + post [SEP] reply [SEP]` (post ≤160 tokens; reply keeps its
@@ -166,6 +219,23 @@ matches Hit@k. AdamW, lr 3e-5, linear warm-up/decay, 2 epochs, 16 pairs per step
 autocast with fp32 weights; the checkpoint with the best val pairwise accuracy is kept.
 Variants: **DeBERTa-v3-base** (main), **DeBERTa-v3-base reply-only** (ablation: is reading
 the post useful?), **DeBERTa-v3-small** (the model named in the proposal).
+
+| Hyperparameter | DeBERTa-v3-base (and reply-only) | DeBERTa-v3-small |
+|---|---|---|
+| parameters | 184 M | 141 M |
+| input | `[CLS] title + post [SEP] reply [SEP]`, 512 tokens; post ≤ 160 tokens; a long reply keeps its first 75 % and last 25 % (reply-only: reply alone) | same |
+| loss | pairwise logistic `−log σ(s_Δ − s_non-Δ)` | same |
+| optimiser | AdamW, lr 3e-5, weight decay 0.01, linear warm-up over 6 % of steps then linear decay | same |
+| batch | 16 pairs per step (8 × 2 gradient accumulation) | 16 pairs per step |
+| epochs | 2 (1,290 steps over 10,320 pairs) | 2 |
+| precision | bf16 autocast, fp32 weights; scoring head in fp32 | same |
+| model selection | val pairwise accuracy every 300 steps; best checkpoint kept | same |
+| selected checkpoint | step 600 (epoch 0.93; reply-only: step 300) | step 300 |
+| seed / hardware | 0; one 16 GB H200 MIG slice; 26 min (reply-only 23 min) | 0; 13 min |
+
+Validation accuracy peaks within the first epoch and then falls as training loss keeps dropping
+(base: 0.736 at step 600, 0.706 after epoch 2; `docs/figures/fig_training.png`), so the second
+epoch overfits and checkpoint selection on val matters.
 
 ### 4.3 Zero-shot LLM judge
 Qwen3-4B-Instruct (local, open weights; its training data predates the 2026 test posts) is
@@ -249,7 +319,7 @@ Difference a − b on the same posts, 95 % CI, paired bootstrap p.
 
 ### 5.3 Does the model read the post?
 
-The proposal's core hypothesis (§2d) is that persuasion depends on answering *this* poster's
+The proposal's core hypothesis (§1.3) is that persuasion depends on answering *this* poster's
 reasoning, so a model that reads post and reply together should win. Two tests say our model
 does not use the post:
 
@@ -274,7 +344,7 @@ so 50 % = no effect), and in brackets the mean change in SDs of the original sco
 four rows higher is better.
 
 | Edit | n | Length (words) | Features + LR | LLM zero-shot (Qwen3-4B) | DeBERTa-small | DeBERTa-base, reply only | **DeBERTa-base** | DeBERTa-base + LLM (fused) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|:--------------------------------|---:|-------:|-------:|-------:|-------:|-------:|-------:|-------:|
 | Paired with another post (vs original) | 150 | 50% (+0.00) | 49% (-0.11) | 100% (-2.54) | 56% (-0.04) | 50% (+0.00) | 55% (-0.06) | 95% (-1.18) |
 | Evidence removed (vs random removal, same words) | 73 | 47% (-0.00) | 67% (-0.13) | 49% (+0.01) | 51% (-0.04) | 53% (-0.08) | 48% (-0.03) | 55% (-0.02) |
 | Rude tone (vs LLM paraphrase) | 54 | 7% (+0.50) | 57% (-0.15) | 78% (-0.93) | 30% (+0.29) | 68% (-0.33) | 91% (-0.59) | 83% (-0.91) |
@@ -366,7 +436,7 @@ percentile** of real validation replies (win probability against a typical non-�
 short reframing reply that it underrates (§5.6). The highlights are still sensible:
 
 | Contribution | Sentence |
-|---:|---|
+|-------:|:------------------------------------------------------------|
 | −0.01 | The original saying isn't about you and a enemie's enemy being drinkin buddies |
 | +0.07 | Its about war, where if your enemy has an enemy, that is an *asset* that can be used and not just yet another enemy to fight. |
 | **+0.39** | And if your current enemy has wastes resources on your "friend", that's an advantage you can exploit. |
@@ -383,7 +453,7 @@ Explaining a 10-sentence reply takes 11 forward passes: well under a second on t
 ## 6. Targets and review questions
 
 | Proposal target | Result |
-|---|---|
+|:------------------|:------------------------------------------------------------|
 | Hit@3 ≥ 0.50 on test posts | **Met** with random (0.62) and OP-engaged (0.61) negatives; **just short** with length-matched negatives (0.49, CI 0.45–0.53) |
 | Clearly beat length | **Met only when length is controlled** (+9.9 points, p < 0.001); **not significant** on random (+3.0, p = 0.16) and OP-engaged pools (+1.8, p = 0.63) |
 | Clearly beat upvotes | Not applicable at writing time: upvotes are only known afterwards (0.81 post-hoc) |
@@ -433,3 +503,29 @@ training crawl 1.8 h with two workers sharing the rate limit (10,387 API calls; 
 worker of `make crawl-train`); training 26 / 23 / 13 min (base / reply-only / small); LLM rewrites
 ≈ 15 min; LLM zero-shot ≈ 20 min on the pools and 4 min on val; all other evaluation ≈ 10 min. Seed 0 everywhere. `make all` reruns the pipeline; `make test` runs the unit
 tests (CPU only, no network).
+
+**Code and data.** All code is at <https://github.com/JiayeYong/CS441> (`README.md` lists the
+`make` targets). Reddit's Data API terms do not allow redistributing post and comment text, so the
+repository contains the ids of every post and comment we used (`data_ids/`: training pairs, the three
+2026 test-pool settings and the controlled-edit set) together with the crawler that re-downloads the
+text from them (`data_ids/README.md`).
+
+## 10. Acknowledgements
+
+* Data: Reddit (Data API) and the r/changemyview community and moderators, whose DeltaBot records
+  every delta; the Arctic Shift project (<https://arctic-shift.photon-reddit.com>) for searching
+  older post ids.
+* Models: Microsoft's DeBERTa-v3 (`microsoft/deberta-v3-base`, `-small`) and Alibaba's
+  Qwen3-4B-Instruct, both from the Hugging Face Hub.
+* Software: PyTorch, Hugging Face Transformers, scikit-learn, pandas, NumPy, matplotlib, Gradio.
+* Compute: one 16 GB slice of an NVIDIA H200 GPU.
+* An AI coding assistant (Claude Code) helped write code and draft this report; the course
+  restricts AI use only for the video and slides, which were made without AI. The project design,
+  decisions and final text are the author's responsibility.
+
+## 11. Group contributions
+
+This is an individual project: **Jiaye Yong** is the only group member and is responsible for every
+part of it: proposal, data collection (crawler, labelling, leakage cleaning, test-set and
+controlled-edit design), models and baselines, experiments and statistical analysis, the demo app,
+this report and the video (AI assistance as described in §10).

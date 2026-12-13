@@ -2,7 +2,7 @@
 
 DeltaCoach reads a r/changemyview post and a draft reply, predicts how likely the reply is
 to earn a **Δ** (the original poster saying it changed their view), and highlights which
-sentences help or hurt. CS 441 final project.
+sentences help or hurt. CS 441 final project (Fall 2026) by Jiaye Yong.
 
 * **Model**: DeBERTa-v3 cross-encoder that reads post + reply together, trained to rank
   Δ replies above non-Δ replies to the same post (pairwise logistic loss).
@@ -10,7 +10,9 @@ sentences help or hurt. CS 441 final project.
   11k (post, Δ reply, non-Δ reply) training pairs from 2022–2024, and a **self-built 2026
   test set** (1 Δ reply + 9 non-Δ replies per post, three negative-sampling settings) plus a
   controlled-edit set (rude rewrites, evidence removed, post swapped, controls).
-* **Results**: full write-up in [`docs/report.md`](docs/report.md); all tables with CIs in
+* **Dataset ids**: [`data_ids/`](data_ids/) lists every post and comment used (text is re-crawled
+  from the ids, see [`data_ids/README.md`](data_ids/README.md)).
+* **Results**: full write-up in [`docs/report.md`](docs/report.md) ([PDF](docs/report.pdf)); all tables with CIs in
   [`results/summary.md`](results/summary.md). Model card: [`docs/model_card.md`](docs/model_card.md).
 
 ## Results at a glance
@@ -72,6 +74,7 @@ src/deltacoach/
     labels.py              OP-awarded Δ detection from DeltaBot confirmations
     text.py                leakage cleaning ("Edit: thanks for the Δ", mod footers)
     train_pairs.py         (post, Δ reply, non-Δ reply) training pairs from the training crawl
+    export_ids.py          dataset ids (no text) for sharing -> data_ids/
     pools.py               1+k ranking pools: random / OP-engaged / length-matched
     rewrites.py            controlled-edit test set
   models/
