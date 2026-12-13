@@ -36,21 +36,62 @@ hurt. The app user pastes a post and a draft reply right before posting.
 
 ## 2. Data
 
-Details and verification steps are in [`data_card.md`](data_card.md).
+| Split | Period | Source | Unit | Size |
+|---|---|---|---|---|
+| train / val | 2017-01 → 2024-05 | existing dataset, verified and cleaned | (post, Δ reply, non-Δ reply) | 16,466 / 1,829 pairs |
+| 2024–25 pairs | 2024-06 → 2025-12 | same | pair | 3,875 pairs |
+| **2026 test (self-built)** | 2026-01 → 2026-12 | our crawler | 1 Δ + 9 non-Δ replies | 511 random / 178 OP-engaged / 511 length-matched pools |
+| **rewrite test (self-built)** | 2026 | edits of 2026 Δ replies | (original, edited) Δ reply | 150 Δ replies, 620 edited versions (7 edit types) |
 
-| Split | Period | Unit | Size |
-|---|---|---|---|
-| train / val | 2017-01 → 2024-05 | (post, Δ reply, non-Δ reply) | 16,466 / 1,829 pairs |
-| hf_test | 2024-06 → 2025-12 | pair | 3,875 pairs |
-| **2026 test (self-built)** | 2026 | 1 Δ + 9 non-Δ replies | 511 random / 178 OP-engaged / 511 length-matched pools |
-| **rewrite test (self-built)** | 2026 | (original, edited) Δ reply | 150 Δ replies, 620 edited versions (7 edit types) |
+Every split is strictly later than the one before it, so no post appears in two splits. Full
+statistics are in [`data_card.md`](data_card.md).
 
-To save time, training data comes from an existing public dataset (HF
-`simonycl/cmv_2017_2025`), but we verified it against the Reddit API and found that 27 % of
-its negatives (and 6 % of positives) are nested replies, not direct replies to the post;
-we drop those rows. Its negatives were also selected to have lower scores than the
-positive, so upvotes cannot serve as a baseline there. The **test set is entirely
-self-built** with our own crawler (`deltacoach.data.crawl`, Reddit Data API, free tier).
+### 2.1 Labels: what counts as "earned a Δ"
+
+On r/changemyview the original poster (OP) awards a delta by replying to a comment with "Δ" and an
+explanation; a bot (DeltaBot) then confirms it with "Confirmed: 1 delta awarded to /u/…". A reply
+is a **positive** if OP awarded it a delta and DeltaBot confirmed it, found by following the chain
+DeltaBot confirmation → OP's award comment → the reply it answers. Deltas from other users do not
+count, and only direct (top-level) replies to the post are used, because the app scores a draft
+reply to a post.
+
+### 2.2 Training data: existing dataset, verified
+
+To save time we reuse the public Hugging Face dataset `simonycl/cmv_2017_2025` (one Δ reply and
+one non-Δ reply per post). Its card does not say how it was built, so we checked it against Reddit:
+
+* Sampled positives are exactly the comments DeltaBot confirmed, and the awarder is OP.
+* Looking up every comment id with Reddit's `/api/info`, **27 % of the negatives and 6 % of the
+  positives are nested replies** rather than direct replies to the post. We drop those rows
+  (25,962 → 18,295 pairs before 2024-06; 5,427 → 3,875 after). Validation is 10 % of the posts.
+* The negatives were selected to have **fewer upvotes than the positive** (true in 100 % of rows),
+  so upvotes cannot be a baseline on this data, and they always come from the same post.
+
+### 2.3 Test data: our own crawler
+
+All test data is collected by our crawler (`deltacoach.data.crawl`) through the official Reddit
+Data API (OAuth, free tier, ≈ 100 requests per minute):
+
+1. **Find posts.** `/r/changemyview/new` reaches back only ~1,000 posts (to 2026-07), so
+   January–June posts come from `/top?t=year` and are therefore more popular than average (see §7).
+   1,331 post ids in total.
+2. **Filter.** Keep posts from 2026 that are at least 7 days old (so deltas have settled), have at
+   least 10 comments and were not removed: 1,237 threads.
+3. **Fetch full comment trees.** `/comments/{id}`, then `/api/morechildren` for collapsed comments,
+   100 ids per call. The first three levels (direct replies, OP's answers, DeltaBot confirmations)
+   are always fully expanded; deeper levels only while DeltaBot's summary reports more OP deltas
+   than we have found. Result: 265,986 comments with 1,641 API calls in 27 minutes, no failures.
+   Each thread is cached as JSON, so the crawl can be resumed.
+4. **Label** as in §2.1: 574 posts have an OP-awarded Δ on a direct reply (92 more are unusable
+   because the Δ reply was later deleted).
+5. **Build pools** (§3.1).
+
+### 2.4 Removing label leakage
+
+People often edit a reply after it earns a delta, and OPs edit their post afterwards. We remove
+sentences in replies that mention Δ / "delta" or thank for one ("Edit: thanks for the Δ"), all
+`EDIT:` / `UPDATE:` lines in posts, and the old moderator footer. Usernames, flair (which shows a
+user's delta count), timestamps and votes are never model inputs.
 
 ## 3. Test-set design
 
