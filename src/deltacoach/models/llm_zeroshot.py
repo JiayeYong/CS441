@@ -71,7 +71,11 @@ class LLMScorer(Scorer):
         for i in range(0, len(order), self.bs):
             idx = order[i : i + self.bs]
             batch = self.tok([prompts[j] for j in idx], return_tensors="pt", padding=True).to("cuda")
-            logits = self.model(**batch).logits[:, -1, :].float()
-            for j, v in zip(idx, (logits[:, self.yes] - logits[:, self.no]).cpu().numpy()):
+            # Project only the last position onto the two answer tokens, in fp32: cheaper than full-vocab
+            # logits for every position, and avoids bf16 rounding (~0.1 at logit scale) that creates ties.
+            h = self.model.model(**batch).last_hidden_state[:, -1, :].float()
+            w = self.model.lm_head.weight[[self.yes, self.no]].float()
+            logits = h @ w.T
+            for j, v in zip(idx, (logits[:, 0] - logits[:, 1]).cpu().numpy()):
                 self._cache[todo[j]] = float(v)
         return np.array([self._cache[(e["post"], e["text"])] for e in examples], dtype=np.float32)

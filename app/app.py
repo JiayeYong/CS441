@@ -25,7 +25,9 @@ MODEL_DIR = Path(os.environ.get("DELTACOACH_MODEL", CHECKPOINTS / "ce_base"))
 def load():
     scorer = CrossEncoderScorer(MODEL_DIR)
     ref_file = MODEL_DIR / "reference_scores.npz"
-    if not ref_file.exists():  # score the validation replies once and cache
+    weights_mtime = max(f.stat().st_mtime for f in MODEL_DIR.glob("*.safetensors"))
+    if not ref_file.exists() or ref_file.stat().st_mtime < weights_mtime:
+        # Score the validation replies once (~1 min on GPU, longer on CPU) and cache next to the weights.
         _, va = load_train_val()
         pos, neg = pairs_to_examples(va)
         s = scorer.score(pos + neg)

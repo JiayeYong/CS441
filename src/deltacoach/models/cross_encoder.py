@@ -94,6 +94,18 @@ def _device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+class _FP32(torch.nn.Module):
+    """Run a module outside autocast so the scalar score is not rounded to bf16 (~3 significant digits)."""
+
+    def __init__(self, inner: torch.nn.Module):
+        super().__init__()
+        self.inner = inner
+
+    def forward(self, x):
+        with torch.autocast(x.device.type, enabled=False):
+            return self.inner(x.float())
+
+
 class CrossEncoderScorer(Scorer):
     def __init__(self, ckpt_dir: Path | str, batch_size: int = 64):
         ckpt_dir = Path(ckpt_dir)
@@ -104,6 +116,9 @@ class CrossEncoderScorer(Scorer):
         self.model = (
             AutoModelForSequenceClassification.from_pretrained(ckpt_dir, dtype=torch.float32).to(self.device).eval()
         )
+        if hasattr(self.model, "pooler") and hasattr(self.model, "classifier"):
+            self.model.pooler = _FP32(self.model.pooler)
+            self.model.classifier = _FP32(self.model.classifier)
         self.enc = PairEncoder(self.tok, self.cfg)
         self.batch_size = batch_size
 
