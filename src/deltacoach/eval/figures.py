@@ -33,6 +33,7 @@ SERIES = ["#257de0", "#f47230", "#00b894"]  # categorical slots 1-3 (validated a
 NEUTRAL_BAR = "#b9b9b9"
 DIVERGING = LinearSegmentedColormap.from_list("blue_gray_red", ["#1b64be", "#efefef", "#dc3c3d"])
 
+ENSEMBLE = "ens_ce_ce_base+llm_qwen3-4b"
 LABELS = {
     "random": "Random",
     "length": "Length",
@@ -44,6 +45,7 @@ LABELS = {
     "ce_ce_small": "DeBERTa-small",
     "ce_ce_base": "DeBERTa-base",
     "ce_ce_base_reply_only": "DeBERTa-base, reply only",
+    ENSEMBLE: "DeBERTa-base + LLM (fused)",
 }
 SETTING_TITLES = {
     "random": "Random negatives",
@@ -74,6 +76,7 @@ def fig_pools():
         "ce_ce_small",
         "ce_ce_base_reply_only",
         "ce_ce_base",
+        ENSEMBLE,
         "upvotes_posthoc",
     ]
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.6), sharey=True)
@@ -107,12 +110,11 @@ def fig_pools():
                 fontweight="bold" if m == MAIN else "normal",
             )
         ax.axvline(0.3, color=INK2, linestyle=(0, (3, 3)), linewidth=1)
-        ax.text(0.305, y.max() + 0.6, "random = 0.30", fontsize=8, color=INK2)
         ax.set_yticks(y, [LABELS.get(m, m) for m, _ in rows])
         ax.set_xlim(0, 1)
         n = len(np.load(pdir / "length" / f"pools_{s}_per_item.npz")["hit@3"])
         ax.set_title(f"{SETTING_TITLES[s]} (n={n} posts)", fontsize=10, color=INK, loc="left")
-        ax.set_xlabel("Hit@3 (95% CI)", fontsize=9, color=INK2)
+        ax.set_xlabel("Hit@3 (95% CI); dashed line = random ranking (0.30)", fontsize=9, color=INK2)
         _style(ax)
     fig.suptitle(
         "Is the real delta reply in the top 3 of 10? (2026 test posts, unseen in training)",
@@ -131,16 +133,19 @@ def fig_rewrites():
     if not f.exists():
         return
     summ = json.loads(f.read_text())
-    edits = ["post_swap", "remove_evidence", "rude", "generic", "remove_random", "paraphrase", "typos"]
-    names = {
-        "post_swap": "Paired with another post",
-        "remove_evidence": "Evidence sentences removed",
-        "rude": "Rude tone, same arguments",
-        "generic": "Ignores OP's specific points",
-        "remove_random": "Random sentences removed (control)",
-        "paraphrase": "Paraphrased (control)",
-        "typos": "Typos added (control)",
-    }
+    # (label, key in summary, field with the share): each edit against the control that shares its confound.
+    rows = [
+        ("Reply paired with another post\n(vs. original)", "post_swap", "drop_rate"),
+        (
+            "Evidence sentences removed\n(vs. random sentences, same words)",
+            "evidence_vs_random",
+            "lower_than_control_rate",
+        ),
+        ("Rude tone, same arguments\n(vs. LLM paraphrase)", "rude_vs_paraphrase", "lower_than_control_rate"),
+        ("Ignores OP's specific points\n(vs. LLM paraphrase)", "generic_vs_paraphrase", "lower_than_control_rate"),
+        ("Typos added (control)", "typos", "drop_rate"),
+        ("LLM paraphrase (control)", "paraphrase", "drop_rate"),
+    ]
     models = [
         m
         for m in (
@@ -151,23 +156,25 @@ def fig_rewrites():
             "ce:ce_small",
             "ce:ce_base_reply_only",
             "ce:ce_base",
+            ENSEMBLE,
         )
         if m in summ
     ]
-    mat = np.array([[summ[m].get(e, {}).get("drop_rate", np.nan) for m in models] for e in edits])
-    fig, ax = plt.subplots(figsize=(1.25 * len(models) + 3.5, 4.6))
-    ax.imshow(mat, cmap=DIVERGING, vmin=0, vmax=1, aspect="auto")
-    for i in range(len(edits)):
+    share = np.array([[summ[m].get(k, {}).get(fld, np.nan) for m in models] for _, k, fld in rows])
+    delta = np.array([[summ[m].get(k, {}).get("mean_delta_sd", np.nan) for m in models] for _, k, _ in rows])
+    fig, ax = plt.subplots(figsize=(1.3 * len(models) + 4.2, 5.4))
+    ax.imshow(share, cmap=DIVERGING, vmin=0, vmax=1, aspect="auto")
+    for i in range(len(rows)):
         for j in range(len(models)):
-            v = mat[i, j]
+            v, d = share[i, j], delta[i, j]
             if not np.isnan(v):
                 ax.text(
                     j,
                     i,
-                    f"{v:.0%}",
+                    f"{v:.0%}\n{d:+.2f} SD",
                     ha="center",
                     va="center",
-                    fontsize=9,
+                    fontsize=8.5,
                     color="white" if abs(v - 0.5) > 0.32 else INK,
                 )
     ax.set_xticks(
@@ -178,15 +185,15 @@ def fig_rewrites():
         fontsize=9,
         color=INK2,
     )
-    ax.set_yticks(range(len(edits)), [names[e] for e in edits], fontsize=9, color=INK2)
+    ns = [summ[models[0]].get(k, {}).get("n", "?") for _, k, _ in rows]
+    ax.set_yticks(range(len(rows)), [f"{lab} n={n}" for (lab, _, _), n in zip(rows, ns)], fontsize=8.5, color=INK2)
     ax.axhline(3.5, color="white", linewidth=4)
-    for s in ax.spines.values():
-        s.set_visible(False)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
     ax.tick_params(length=0)
-    n = summ[models[0]]["post_swap"]["n"] if "post_swap" in summ[models[0]] else "?"
     ax.set_title(
-        f"Share of edited replies whose score dropped (n≈{n} real delta replies)\n"
-        "Top four: should drop (red is good). Bottom three: controls, ~50% means unaffected.",
+        "Controlled edits of real 2026 delta replies: share of edits that lowered the score (unchanged = half,\n"
+        "so 50% = no effect) and mean change in SDs. Top four should drop (red); controls should change little.",
         fontsize=10,
         color=INK,
         loc="left",
@@ -210,7 +217,8 @@ def fig_training():
         h = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
         x, y = [r["epoch"] for r in h], [r["val_pair_acc"] for r in h]
         ax.plot(x, y, color=color, linewidth=2, marker="o", markersize=4, label=label)
-        ax.text(x[-1] + 0.03, y[-1], label, color=INK2, fontsize=8.5, va="center")
+        b = int(np.argmax(y))  # the checkpoint that is kept
+        ax.plot(x[b], y[b], marker="o", markersize=10, markerfacecolor="none", markeredgecolor=color, mew=1.5)
     length = RESULTS / "metrics" / "length" / "val.json"
     if length.exists():
         v = json.loads(length.read_text())["pair_acc"]["mean"]
@@ -218,8 +226,15 @@ def fig_training():
         ax.text(0.02, v + 0.003, f"length baseline {v:.3f}", fontsize=8, color=INK2)
     ax.set_xlabel("epoch", fontsize=9, color=INK2)
     ax.set_ylabel("validation pairwise accuracy", fontsize=9, color=INK2)
-    ax.set_xlim(0, 2.6)
-    ax.legend(frameon=False, fontsize=8.5, loc="lower right")
+    ax.set_xlim(0, 2.1)
+    ax.legend(frameon=False, fontsize=8.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=3)
+    ax.set_title(
+        "Validation pairwise accuracy during training (ring = checkpoint kept)",
+        fontsize=10,
+        color=INK,
+        loc="left",
+        pad=28,
+    )
     _style(ax)
     ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.spines["left"].set_visible(False)

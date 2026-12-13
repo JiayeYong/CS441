@@ -131,6 +131,80 @@ def evaluate(models: list[str], datasets: list[str] | None):
 MAIN_METRIC = {"val": "pair_acc", "hf_test": "pair_acc"}
 
 
+HEADLINE_ORDER = [
+    "random",
+    "length",
+    "earliest",
+    "upvotes_posthoc",
+    "tfidf_lr",
+    "features_lr",
+    "llm_qwen3-4b",
+    "ce_ce_small",
+    "ce_ce_base_reply_only",
+    "ce_ce_base",
+    "ens_ce_ce_base+llm_qwen3-4b",
+]
+
+
+def _headline(table: dict, models: list[str], reference: str) -> list[str]:
+    """One row per model: pairwise accuracy on the 2024-25 pairs and Hit@3 on each 2026 pool setting."""
+    cols = [("hf_test", "pair_acc", "2024-25 pairs: pair acc")] + [
+        (f"pools_{s}", "hit@3", f"2026 {s}: Hit@3") for s in POOL_SETTINGS
+    ]
+    order = [m for m in HEADLINE_ORDER if m in models] + [m for m in models if m not in HEADLINE_ORDER]
+    rows = []
+    for m in order:
+        row = {"model": m}
+        for ds, k, name in cols:
+            v = table.get(ds, {}).get(m, {}).get(k)
+            row[name] = f"{v['mean']:.3f}" if v else "–"
+        rows.append(row)
+    return [
+        "## Headline",
+        "",
+        "Mean over posts (pairs for 2024-25); CIs and paired tests below. `upvotes_posthoc` uses final upvotes,",
+        "known only after the fact (reference, not a usable baseline).",
+        "",
+        pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True),
+        "",
+    ]
+
+
+COMPARISONS = [  # (a, b): is a better than b on the same posts?
+    ("ce_ce_base", "length"),
+    ("ce_ce_base", "features_lr"),
+    ("ce_ce_base", "tfidf_lr"),
+    ("ce_ce_base", "llm_qwen3-4b"),
+    ("ce_ce_base", "ce_ce_base_reply_only"),
+    ("ce_ce_base", "ce_ce_small"),
+    ("ens_ce_ce_base+llm_qwen3-4b", "ce_ce_base"),
+]
+
+
+def _comparisons(pdir, datasets: list[str]) -> list[str]:
+    rows = []
+    for a, b in COMPARISONS:
+        row = {"comparison": f"{a} − {b}"}
+        for ds in datasets[1:]:  # val is for model selection only
+            fa, fb = pdir / a / f"{ds}_per_item.npz", pdir / b / f"{ds}_per_item.npz"
+            key = MAIN_METRIC.get(ds, "hit@3")
+            if not (fa.exists() and fb.exists()):
+                row[f"{ds} ({key})"] = "–"
+                continue
+            d = M.paired_bootstrap(np.load(fa)[key], np.load(fb)[key])
+            p = "p<0.001" if d["p_value"] < 0.001 else f"p={d['p_value']:.3f}"
+            row[f"{ds} ({key})"] = f"{d['diff']:+.3f} [{d['ci95_lo']:+.3f}, {d['ci95_hi']:+.3f}] {p}"
+        rows.append(row)
+    return [
+        "## Key paired comparisons",
+        "",
+        "Difference a − b on the same posts, 95% CI, paired bootstrap p.",
+        "",
+        pd.DataFrame(rows).to_markdown(index=False, disable_numparse=True),
+        "",
+    ]
+
+
 def report(reference: str = "length") -> str:
     pdir = RESULTS / "predictions"
     models = sorted(d.name for d in pdir.iterdir() if d.is_dir())
@@ -159,11 +233,18 @@ def report(reference: str = "length") -> str:
             main = keys[0] if ds in MAIN_METRIC else "hit@3"
             if ref is not None and m != reference:
                 d = M.paired_bootstrap(per[main], ref[main])
-                row[f"Δ{main} vs {reference}"] = f"{d['diff']:+.3f} (p={d['p_value']:.3f})"
+                p = "p<0.001" if d["p_value"] < 0.001 else f"p={d['p_value']:.3f}"
+                row[f"Δ{main} vs {reference}"] = f"{d['diff']:+.3f} ({p})"
             rows.append(row)
             table.setdefault(ds, {})[m] = {k: M.bootstrap(per[k]).as_dict() for k in keys}
         if rows:
-            lines += [f"## {ds}", "", pd.DataFrame(rows).to_markdown(index=False), ""]
+            lines += [
+                f"## {ds}",
+                "",
+                pd.DataFrame(rows).fillna("–").to_markdown(index=False, disable_numparse=True),
+                "",
+            ]
+    lines[4:4] = _headline(table, models, reference) + _comparisons(pdir, datasets)
     md = "\n".join(lines)
     (RESULTS / "summary.md").write_text(md)
     (RESULTS / "summary.json").write_text(json.dumps(table, indent=2))

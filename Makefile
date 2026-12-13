@@ -5,7 +5,7 @@ BASELINES = random length earliest upvotes_posthoc features_lr tfidf_lr
 REWRITE_MODELS = length features_lr tfidf_lr $(CE_MODELS) llm:qwen3-4b
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format data crawl hf pools train baselines eval-ce eval-llm rewrites report figures app all clean-results
+.PHONY: help setup test lint format data crawl hf pools train baselines eval-ce eval-llm ensemble rewrites report app all clean-results
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -17,10 +17,10 @@ test:  ## Run unit tests
 	$(PY) -m pytest
 
 lint:  ## Lint and check formatting
-	ruff check src tests app && ruff format --check src tests app
+	$(PY) -m ruff check src tests app && $(PY) -m ruff format --check src tests app
 
 format:  ## Auto-format and fix lint issues
-	ruff format src tests app && ruff check --fix src tests app
+	$(PY) -m ruff format src tests app && $(PY) -m ruff check --fix src tests app
 
 # ----------------------------------------------------------------------------- data
 crawl:  ## Crawl r/changemyview posts >= TEST_START via the Reddit API (needs .env)
@@ -49,8 +49,11 @@ baselines:  ## Evaluate non-neural baselines
 eval-ce:  ## Evaluate cross-encoders
 	$(PY) -m deltacoach.eval.evaluate --models $(CE_MODELS)
 
-eval-llm:  ## Evaluate the zero-shot LLM judge (GPU)
-	$(PY) -m deltacoach.eval.evaluate --models llm:qwen3-4b --datasets $(addprefix pools_,random op_engaged length_matched)
+eval-llm:  ## Evaluate the zero-shot LLM judge on all test sets (GPU, ~45 min)
+	$(PY) -m deltacoach.eval.evaluate --models llm:qwen3-4b
+
+ensemble:  ## Fuse DeBERTa-base and LLM scores (weights fit on val; needs eval-ce, eval-llm, rewrites)
+	$(PY) -m deltacoach.eval.ensemble --models ce_ce_base llm_qwen3-4b
 
 rewrites:  ## Build the controlled-edit test set and score it
 	$(PY) -m deltacoach.data.rewrites build
@@ -62,7 +65,7 @@ report:  ## Summary tables + figures
 	$(PY) -m deltacoach.eval.figures
 	$(PY) -m deltacoach.eval.analysis --model ce_ce_base
 
-all: data train baselines eval-ce eval-llm rewrites report  ## Everything, end to end
+all: data train baselines eval-ce eval-llm rewrites ensemble report  ## Everything, end to end
 
 app:  ## Launch the Gradio demo
 	$(PY) app/app.py
