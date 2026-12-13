@@ -6,7 +6,6 @@
 
 Datasets
   val                 10% of the 2017-01..2024-05 pairs (model selection only)
-  hf_test             2024-06..2025-12 pairs (one delta vs one non-delta reply)
   pools_<setting>     2026 crawled posts, 1 delta + 9 non-delta replies each
 """
 
@@ -21,7 +20,7 @@ import pandas as pd
 from ..log import get_logger
 from ..paths import POOLS_DIR, ROOT
 from . import metrics as M
-from .datasets import POOL_SETTINGS, load_hf_test, load_pools, load_train_val, pairs_to_examples
+from .datasets import POOL_SETTINGS, load_pools, load_train_val, pairs_to_examples
 
 RESULTS = ROOT / "results"
 BASELINE_DIR = ROOT / "checkpoints" / "baselines"
@@ -63,7 +62,7 @@ def build_scorer(name: str):
 # ---------------------------------------------------------------- datasets
 def pair_datasets():
     _, va = load_train_val()
-    return {"val": va, "hf_test": load_hf_test()}
+    return {"val": va}
 
 
 def run_pairs(scorer, name, df):
@@ -128,7 +127,7 @@ def evaluate(models: list[str], datasets: list[str] | None):
 
 
 # ------------------------------------------------------------------ report
-MAIN_METRIC = {"val": "pair_acc", "hf_test": "pair_acc"}
+MAIN_METRIC = {"val": "pair_acc"}
 
 
 HEADLINE_ORDER = [
@@ -148,7 +147,7 @@ HEADLINE_ORDER = [
 
 def _headline(table: dict, models: list[str], reference: str) -> list[str]:
     """One row per model: pairwise accuracy on the 2024-25 pairs and Hit@3 on each 2026 pool setting."""
-    cols = [("hf_test", "pair_acc", "2024-25 pairs: pair acc")] + [
+    cols = [("val", "pair_acc", "val pairs (model selection): pair acc")] + [
         (f"pools_{s}", "hit@3", f"2026 {s}: Hit@3") for s in POOL_SETTINGS
     ]
     order = [m for m in HEADLINE_ORDER if m in models] + [m for m in models if m not in HEADLINE_ORDER]
@@ -208,7 +207,7 @@ def _comparisons(pdir, datasets: list[str]) -> list[str]:
 def report(reference: str = "length") -> str:
     pdir = RESULTS / "predictions"
     models = sorted(d.name for d in pdir.iterdir() if d.is_dir())
-    datasets = ["val", "hf_test"] + [f"pools_{s}" for s in POOL_SETTINGS]
+    datasets = ["val"] + [f"pools_{s}" for s in POOL_SETTINGS]
     lines = [
         "# Results",
         "",

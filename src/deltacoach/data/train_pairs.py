@@ -6,18 +6,19 @@ Reads the parsed training crawl (`crawl parse --tag train`) and applies the same
 as the test pools: direct replies with >= 10 words; ambiguous replies (Δ from another user,
 unconfirmed Δ, Δ later in the sub-thread) are never negatives. Each post contributes up to
 `--max-pos` Δ replies, each paired with `--k` random non-Δ replies of the same post.
-Posts are split into train / val (10 %) by post id, so no post is in both.
+Posts are split into train / val (10 %) by a hash of the post id, so no post is in both and the
+split of a post does not change when more posts are crawled.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 from collections import Counter
 from datetime import datetime, timezone
 
-import numpy as np
 import pandas as pd
 
 from ..log import get_logger
@@ -60,20 +61,24 @@ def build_pairs(posts, k: int = 3, max_pos: int = 2, min_words: int = 10, seed: 
                         "pos_text": pos["text"],
                         "pos_words": pos["n_words"],
                         "pos_score": pos["score"],
+                        "pos_minutes": pos["minutes_after_post"],
                         "neg_id": neg["comment_id"],
                         "neg_text": neg["text"],
                         "neg_words": neg["n_words"],
                         "neg_score": neg["score"],
+                        "neg_minutes": neg["minutes_after_post"],
                     }
                 )
     return pd.DataFrame(rows), skipped
 
 
-def assign_split(df: pd.DataFrame, val_frac: float = 0.1, seed: int = 0) -> pd.DataFrame:
-    posts = np.sort(df.post_id.unique())
-    rng = np.random.default_rng(seed)
-    val = set(rng.choice(posts, size=int(len(posts) * val_frac), replace=False))
-    return df.assign(split=np.where(df.post_id.isin(val), "val", "train"))
+def is_val(post_id: str, val_frac: float = 0.1) -> bool:
+    h = int(hashlib.sha256(post_id.encode()).hexdigest()[:8], 16)
+    return h / 0xFFFFFFFF < val_frac
+
+
+def assign_split(df: pd.DataFrame, val_frac: float = 0.1) -> pd.DataFrame:
+    return df.assign(split=["val" if is_val(p, val_frac) else "train" for p in df.post_id])
 
 
 def main():
@@ -89,7 +94,7 @@ def main():
     with crawl_paths("train")[2].open() as f:
         posts = [p for p in map(json.loads, f) if lo <= p["created_utc"] < hi]
     df, skipped = build_pairs(posts, a.k, a.max_pos, a.min_words, a.seed)
-    df = assign_split(df, seed=a.seed)
+    df = assign_split(df)
     df.to_parquet(TRAIN_PAIRS, index=False)
     by = df.groupby("split")
     log.info(f"{len(posts)} posts -> {df.post_id.nunique()} with pairs; pairs {by.size().to_dict()}")

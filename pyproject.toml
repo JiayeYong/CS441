@@ -32,7 +32,6 @@ dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]
 deltacoach-crawl = "deltacoach.data.crawl:main"
-deltacoach-hf = "deltacoach.data.hf_dataset:main"
 deltacoach-pools = "deltacoach.data.pools:main"
 deltacoach-rewrites = "deltacoach.data.rewrites:main"
 deltacoach-train = "deltacoach.models.train_cross_encoder:main"

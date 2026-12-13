@@ -68,7 +68,7 @@ def fuse(models, w, stats, frames: list[pd.DataFrame], cols: list[str], key: lis
 def run(models: list[str], name: str | None = None) -> str:
     name = name or "ens_" + "+".join(models)
     w, stats = fit(models)
-    for ds in ["val", "hf_test"]:
+    for ds in ["val"]:
         frames = [_load(m, ds) for m in models]
         if all(f is not None for f in frames):
             pred = fuse(models, w, stats, frames, ["pos_score", "neg_score"], ["post_id"])

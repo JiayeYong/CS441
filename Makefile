@@ -1,11 +1,13 @@
 PY ?= python
 TEST_START ?= 2026-01-01
+TRAIN_START ?= 2022-01-01
+TRAIN_END ?= 2024-06-01
 CE_MODELS = ce:ce_base ce:ce_base_reply_only ce:ce_small
 BASELINES = random length earliest upvotes_posthoc features_lr tfidf_lr
 REWRITE_MODELS = length features_lr tfidf_lr $(CE_MODELS) llm:qwen3-4b
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format data crawl hf pools train baselines eval-ce eval-llm ensemble rewrites report app all clean-results
+.PHONY: help setup test lint format data crawl crawl-train pools train baselines eval-ce eval-llm ensemble rewrites report app all clean-results
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -28,13 +30,16 @@ crawl:  ## Crawl r/changemyview posts >= TEST_START via the Reddit API (needs .e
 	$(PY) -m deltacoach.data.crawl threads --after $(TEST_START)
 	$(PY) -m deltacoach.data.crawl parse
 
-hf:  ## Download + clean the existing 2017-2025 pairs dataset, verify top-level replies
-	$(PY) -m deltacoach.data.hf_dataset all
+crawl-train:  ## Crawl Δ-flaired training posts [TRAIN_START, TRAIN_END) (Arctic Shift ids + Reddit API threads)
+	$(PY) -m deltacoach.data.crawl list-arctic --tag train --flair "Delta(s) from OP" --after $(TRAIN_START) --before $(TRAIN_END) --resume
+	$(PY) -m deltacoach.data.crawl threads --tag train --flair Delta --min-comments 10 --after $(TRAIN_START) --before $(TRAIN_END)
+	$(PY) -m deltacoach.data.crawl parse --tag train
+	$(PY) -m deltacoach.data.train_pairs --after $(TRAIN_START) --before $(TRAIN_END)
 
 pools:  ## Build 1+9 ranking pools from crawled posts
 	$(PY) -m deltacoach.data.pools --after $(TEST_START)
 
-data: crawl hf pools  ## Full data pipeline
+data: crawl crawl-train pools  ## Full data pipeline
 
 # ---------------------------------------------------------------------------- train
 train:  ## Train the three cross-encoders (GPU)

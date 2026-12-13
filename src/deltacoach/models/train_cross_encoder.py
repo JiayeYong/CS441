@@ -45,7 +45,7 @@ def main():
     )
     transformers.logging.set_verbosity_error()
     log = get_logger("train").info
-    tr, va = load_train_val(seed=cfg.seed)
+    tr, va = load_train_val()
     log(f"config: {cfg}")
     log(f"train pairs {len(tr)}, val pairs {len(va)}")
     out = train(cfg, tr, va, log=log)
