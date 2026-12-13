@@ -15,8 +15,8 @@ real Δ reply and 9 non-Δ replies, plus 620 controlled edits of real Δ replies
 * **The model barely uses the post** (a reply-only model is as good; swapping in another post
   hardly changes the score) and **does not penalise rudeness**. It does react to removing evidence.
 * A zero-shot LLM judge (Qwen3-4B) ranks real replies worse (53 %) but checks relevance and tone;
-  fusing it with the cross-encoder keeps ranking quality and makes the score drop for off-topic
-  replies in 94 % of cases.
+  fusing it with the cross-encoder slightly improves ranking (+0.9 points on the 2024–25 pairs,
+  p = 0.02) and makes the score drop for off-topic replies in 94 % of cases.
 * The app shows a percentile, a win probability against a typical non-Δ reply, and per-sentence
   contributions (§5.8).
 
@@ -187,11 +187,11 @@ Pairwise accuracy on the 2024–25 pairs; Hit@3 on the 2026 pools (CIs in `resul
 | Upvotes (post-hoc)             | –                         | 0.807                | 0.699                    | 0.800                        |
 | TF-IDF + LR                    | 0.689                     | 0.583                | 0.579                    | 0.475                        |
 | Features + LR                 | 0.714                     | 0.593                | 0.596                    | 0.427                        |
-| LLM zero-shot (Qwen3-4B)                | –                         | 0.530                | 0.534                    | 0.428                        |
+| LLM zero-shot (Qwen3-4B)                | 0.663                     | 0.530                | 0.534                    | 0.428                        |
 | DeBERTa-small                 | 0.735                     | 0.587                | 0.618                    | 0.491                        |
 | DeBERTa-base, reply only       | 0.749                     | 0.607                | 0.629                    | 0.528                        |
 | **DeBERTa-base**                  | 0.746                     | 0.611                | 0.624                    | 0.554                        |
-| DeBERTa-base + LLM (fused) | –                         | 0.616                | 0.635                    | 0.560                        |
+| DeBERTa-base + LLM (fused) | 0.755                     | 0.616                | 0.635                    | 0.560                        |
 
 ![Hit@3 on the 2026 test pools](figures/fig_pools_hit3.png)
 
@@ -214,10 +214,10 @@ Difference a − b on the same posts, 95 % CI, paired bootstrap p.
 | **DeBERTa-base** − Length (words)                      | +0.034 [+0.018, +0.050] p<0.001 | +0.022 [-0.010, +0.054] p=0.179 | +0.035 [-0.021, +0.091] p=0.206 | +0.163 [+0.113, +0.214] p<0.001 |
 | **DeBERTa-base** − Features + LR                 | +0.032 [+0.017, +0.046] p<0.001 | +0.018 [-0.016, +0.049] p=0.331 | +0.028 [-0.034, +0.090] p=0.411 | +0.127 [+0.076, +0.178] p<0.001 |
 | **DeBERTa-base** − TF-IDF + LR                    | +0.057 [+0.042, +0.073] p<0.001 | +0.027 [-0.006, +0.059] p=0.129 | +0.045 [-0.017, +0.101] p=0.194 | +0.078 [+0.031, +0.125] p<0.001 |
-| **DeBERTa-base** − LLM zero-shot (Qwen3-4B)                | –                               | +0.080 [+0.031, +0.125] p=0.002 | +0.090 [+0.006, +0.174] p=0.041 | +0.126 [+0.069, +0.183] p=0.001 |
+| **DeBERTa-base** − LLM zero-shot (Qwen3-4B)                | +0.082 [+0.065, +0.100] p<0.001 | +0.080 [+0.031, +0.125] p=0.002 | +0.090 [+0.006, +0.174] p=0.041 | +0.126 [+0.069, +0.183] p=0.001 |
 | **DeBERTa-base** − DeBERTa-base, reply only       | -0.004 [-0.014, +0.007] p=0.527 | +0.004 [-0.024, +0.029] p=0.865 | -0.006 [-0.056, +0.039] p=0.908 | +0.025 [-0.012, +0.063] p=0.199 |
 | **DeBERTa-base** − DeBERTa-small                 | +0.011 [-0.000, +0.022] p=0.056 | +0.024 [-0.002, +0.049] p=0.085 | +0.006 [-0.045, +0.056] p=0.915 | +0.063 [+0.024, +0.102] p<0.001 |
-| DeBERTa-base + LLM (fused) − **DeBERTa-base** | –                               | +0.006 [-0.012, +0.024] p=0.604 | +0.011 [-0.028, +0.056] p=0.720 | +0.006 [-0.024, +0.037] p=0.711 |
+| DeBERTa-base + LLM (fused) − **DeBERTa-base** | +0.009 [+0.002, +0.018] p=0.018 | +0.006 [-0.012, +0.024] p=0.604 | +0.011 [-0.028, +0.056] p=0.720 | +0.006 [-0.024, +0.037] p=0.711 |
 
 * **Against length**, DeBERTa-base is significantly better on the 2024–25 pairs (+3.4 points
   pairwise accuracy) and on the length-matched 2026 pools (+16.3 points Hit@3, p < 0.001). On
@@ -228,7 +228,7 @@ Difference a − b on the same posts, 95 % CI, paired bootstrap p.
 * **Base vs small**: base is better on the length-matched pools (+6.3 points, p < 0.001) and
   tied elsewhere.
 * **Cross-encoder vs zero-shot LLM**: the fine-tuned model is better in every setting (+8 to +13
-  points Hit@3).
+  points Hit@3 on the pools, +8.2 points pairwise accuracy on the 2024–25 pairs).
 
 ### 5.3 Does the model read the post?
 
@@ -293,15 +293,14 @@ though paraphrases are ~9 % shorter.
 The two models fail in complementary ways: the cross-encoder ranks real replies better but ignores
 the post and tone; the LLM judge checks both but ranks real replies worse. A late fusion of their
 standardised scores, with weights fit on the validation pairs only (`deltacoach.eval.ensemble`),
-gives the cross-encoder weight 1.62 and the LLM 0.34 (on standardised scores). It barely changes
-ranking (Hit@3 +0.6 / +1.1 / +0.6 points on random / OP-engaged / length-matched pools, all
-p ≥ 0.6) but fixes the most visible blind spot: pairing a reply with an unrelated post now lowers
+gives the cross-encoder weight 1.62 and the LLM 0.34 (on standardised scores). It changes ranking
+only slightly: +0.9 points pairwise accuracy on the 3,875 pairs from 2024–25 (p = 0.02, the only
+test set large enough to detect a gain this small) and +0.6 / +1.1 / +0.6 points Hit@3 on the
+random / OP-engaged / length-matched pools (p ≥ 0.6). It does fix the most visible blind spot: pairing a reply with an unrelated post now lowers
 the score in **94 %** of cases (95 % CI 90–97 %, −0.64 SD; DeBERTa-base alone: 60 %), and rude
 rewrites are no longer preferred to the paraphrase (43 % lower, −0.01 SD; alone: 28 %, +0.22 SD).
 Evidence sensitivity is about the same (57 %). Running a 4B LLM next to the 184 M-parameter
-cross-encoder costs about 25× the compute per reply, so the demo app uses DeBERTa-base alone. The
-LLM was not run on the 3,875 pairs from 2024–25 for lack of time, so the fused model has no number
-there.
+cross-encoder costs about 25× the compute per reply, so the demo app uses DeBERTa-base alone.
 
 ### 5.6 Where does the model beat length, and where does it fail?
 
@@ -335,7 +334,8 @@ shows the model does not do.
   0.601 vs 0.611 Hit@3 on random pools. The model already captures length.
 * **Averaging the three cross-encoders** (standardised scores): 0.599–0.609 vs 0.611.
 * **Reading the post** (§5.3): no measurable gain.
-* **Fusing with the LLM judge** (§5.5): no significant ranking gain, though it helps on the edits.
+* **Fusing with the LLM judge** (§5.5): only a small ranking gain (+0.9 points, significant only on
+  the 2024–25 pairs), though it helps a lot on the edits.
 
 ### 5.8 Sentence highlights
 
@@ -376,8 +376,8 @@ The reframing of the saying carries the reply; the dismissive closing line hurts
 2. *Is ~100 test posts enough?* No. We used 511 posts (178 for OP-engaged). Even so, a 2-point
    difference is not detectable; 100 posts would give a Hit@3 CI of about ±10 points.
 3. *LLM zero-shot comparison?* Done (§5.2–5.5): a 4B open model is clearly worse at ranking real
-   replies but much more sensitive to relevance and tone, and fusing the two keeps the ranking
-   quality while making the score react to off-topic replies.
+   replies but much more sensitive to relevance and tone; fusing the two slightly improves ranking
+   and makes the score react to off-topic replies.
 
 ## 7. Limitations and future work
 
@@ -408,6 +408,6 @@ redistributed (see [`data_card.md`](data_card.md) and [`model_card.md`](model_ca
 
 One H200 MIG slice (16 GB), 16 CPU cores. Wall-clock times: crawl 27 min (1,641 API calls);
 HF download + top-level check ≈ 5 min; training 42 / 40 / 21 min (base / reply-only / small);
-LLM rewrites ≈ 15 min; LLM zero-shot ≈ 20 min on the pools and ≈ 8 min on val; all other
+LLM rewrites ≈ 15 min; LLM zero-shot ≈ 20 min on the pools, 8 min on val and 18 min on the 2024–25 pairs; all other
 evaluation ≈ 10 min. Seed 0 everywhere. `make all` reruns the pipeline; `make test` runs the unit
 tests (CPU only, no network).

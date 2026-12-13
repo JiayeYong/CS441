@@ -22,9 +22,9 @@ replies per post). Hit@3 = share of posts where the Δ reply is ranked in the to
 |---|---:|---:|---:|---:|
 | Length (word count) | 0.712 | 0.588 | 0.589 | 0.391 |
 | Features + logistic regression | 0.714 | 0.593 | 0.596 | 0.427 |
-| LLM zero-shot (Qwen3-4B) | – | 0.530 | 0.534 | 0.428 |
+| LLM zero-shot (Qwen3-4B) | 0.663 | 0.530 | 0.534 | 0.428 |
 | **DeBERTa-v3-base cross-encoder** | **0.746** | **0.611** | **0.624** | **0.554** |
-| DeBERTa-base + LLM (fused on val) | – | 0.616 | 0.635 | 0.560 |
+| DeBERTa-base + LLM (fused on val) | 0.755 | 0.616 | 0.635 | 0.560 |
 
 * Meets the proposal's Hit@3 ≥ 0.50 target; beats the length baseline significantly when length is
   controlled (+16 points) and on 2024–25 pairs, but not significantly on ordinary pools (+2 points).
