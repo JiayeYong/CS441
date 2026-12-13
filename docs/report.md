@@ -55,10 +55,11 @@ DeltaBot confirmation → OP's award comment → the reply it answers. Deltas fr
 count, and only direct (top-level) replies to the post are used, because the app scores a draft
 reply to a post.
 
-### 2.2 Training data: existing dataset, verified
+### 2.2 Training data: public dataset, verified against Reddit
 
-To save time we reuse the public Hugging Face dataset `simonycl/cmv_2017_2025` (one Δ reply and
-one non-Δ reply per post). Its card does not say how it was built, so we checked it against Reddit:
+Training and validation pairs come from the public Hugging Face dataset `simonycl/cmv_2017_2025`
+(2017–2025; one Δ reply and one non-Δ reply per post). Its card does not say how it was built, so
+we checked every row against Reddit with our API client:
 
 * Sampled positives are exactly the comments DeltaBot confirmed, and the awarder is OP.
 * Looking up every comment id with Reddit's `/api/info`, **27 % of the negatives and 6 % of the
