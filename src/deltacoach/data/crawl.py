@@ -170,8 +170,11 @@ def cmd_threads(args):
     if args.limit:
         todo = todo[: args.limit]
     log.info(f"{len(ids)} posts selected, {n_cached} cached, fetching {len(todo)}")
-    t0, failed = time.time(), []
+    t0, failed, n_skipped = time.time(), [], 0
     for k, pid in enumerate(todo, 1):
+        if (threads_dir / f"{pid}.json").exists():  # another worker (crawling from the other end) got it
+            n_skipped += 1
+            continue
         try:
             th = client.fetch_thread(pid)
         except Exception as e:  # keep going; failed ids can be retried by rerunning
@@ -187,7 +190,9 @@ def cmd_threads(args):
                 f"  {k}/{len(todo)} posts | {client.n_requests} requests | {el / 60:.1f} min elapsed"
                 f" | ETA {el / k * (len(todo) - k) / 60:.1f} min"
             )
-    log.info(f"done: {len(todo) - len(failed)} fetched, {len(failed)} failed")
+    log.info(
+        f"done: {len(todo) - len(failed) - n_skipped} fetched, {n_skipped} fetched by another worker, {len(failed)} failed"
+    )
 
 
 # -------------------------------------------------------------------- parse
