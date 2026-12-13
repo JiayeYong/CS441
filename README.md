@@ -10,7 +10,29 @@ sentences help or hurt. CS 441 final project.
   2024–2025 hold-out, and a **self-built 2026 test set** crawled from Reddit
   (1 Δ reply + 9 non-Δ replies per post, three negative-sampling settings) plus a
   controlled-edit set (rude rewrites, evidence removed, post swapped, controls).
-* **Results**: see [`docs/report.md`](docs/report.md) and [`results/summary.md`](results/summary.md).
+* **Results**: full write-up in [`docs/report.md`](docs/report.md); all tables with CIs in
+  [`results/summary.md`](results/summary.md). Model card: [`docs/model_card.md`](docs/model_card.md).
+
+## Results at a glance
+
+Self-built 2026 test set (posts crawled after all training data; 1 real Δ reply + 9 non-Δ
+replies per post). Hit@3 = share of posts where the Δ reply is ranked in the top 3 (random = 0.30).
+
+| Model | 2024–25 pairs: pair acc | 2026 random: Hit@3 | 2026 OP-engaged: Hit@3 | 2026 length-matched: Hit@3 |
+|---|---:|---:|---:|---:|
+| Length (word count) | 0.712 | 0.588 | 0.589 | 0.391 |
+| Features + logistic regression | 0.714 | 0.593 | 0.596 | 0.427 |
+| LLM zero-shot (Qwen3-4B) | – | 0.530 | 0.534 | 0.428 |
+| **DeBERTa-v3-base cross-encoder** | **0.746** | **0.611** | **0.624** | **0.554** |
+| DeBERTa-base + LLM (fused on val) | – | 0.616 | 0.635 | 0.560 |
+
+* Meets the proposal's Hit@3 ≥ 0.50 target; beats the length baseline significantly when length is
+  controlled (+16 points) and on 2024–25 pairs, but not significantly on ordinary pools (+2 points).
+* Controlled edits show what the model does and does not use: it rewards evidence, but barely reads
+  the post and does not penalise rudeness. The LLM judge has the opposite profile; fusing the two
+  fixes the post blindness without hurting ranking. Details in the report.
+
+![Hit@3 on the 2026 test pools](docs/figures/fig_pools_hit3.png)
 
 ## Quick start
 
@@ -21,14 +43,15 @@ make test                  # unit tests (CPU, no network)
 make app                   # Gradio demo at http://127.0.0.1:7860 (needs checkpoints/ce_base)
 ```
 
-Reproduce everything end to end (≈4 h on a 16 GB GPU slice; crawling ≈40 min):
+Reproduce everything end to end (≈4 h on a 16 GB GPU slice, of which crawling ≈30 min and training ≈1.75 h):
 
 ```bash
 make data        # crawl 2026 posts, download + clean 2017-2025 pairs, build test pools
 make train       # DeBERTa-base, DeBERTa-base reply-only ablation, DeBERTa-small
 make baselines eval-ce eval-llm
 make rewrites    # controlled-edit test set (rule-based + local LLM rewrites) and scoring
-make report      # results/summary.md + docs/figures/*.png
+make ensemble    # late fusion of DeBERTa-base + LLM judge (weights fit on val)
+make report      # results/summary.md, results/analysis.md, docs/figures/*.png
 ```
 
 `make help` lists all targets.
@@ -57,10 +80,12 @@ src/deltacoach/
     datasets.py            load pairs / pools as model-ready examples
     metrics.py             Hit@k, MRR, AUC with exact tie handling; bootstrap CIs
     evaluate.py            score all datasets, save predictions, summary report
+    ensemble.py            late fusion of saved predictions (weights fit on val)
+    analysis.py            slice analysis (where the model beats the length baseline)
     figures.py             report figures
 app/app.py                 Gradio demo
 tests/                     unit tests (no GPU / network)
-docs/                      report, data card, figures
+docs/                      report, data card, model card, figures
 results/                   metrics and summary tables (predictions are git-ignored)
 ```
 
