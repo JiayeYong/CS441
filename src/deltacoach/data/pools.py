@@ -1,6 +1,6 @@
 """Build ranking pools (1 delta reply + k non-delta replies per post) from crawled posts.
 
-    python -m deltacoach.pools --after 2026-01-01
+    python -m deltacoach.data.pools --after 2026-01-01
 
 Settings (all from the same post):
   random          k random non-delta top-level replies
@@ -19,6 +19,9 @@ import random
 from collections import Counter
 from datetime import datetime, timezone
 
+import numpy as np
+
+from ..eval.metrics import hit_at_k
 from ..log import get_logger
 from ..paths import POOLS_DIR, REDDIT_POSTS, ensure_dirs
 
@@ -33,11 +36,8 @@ def ts(s):
 
 
 def hit_at(cands, key, k=3):
-    """1 if the positive is in the top-k when ranking by key (ties -> worst case)."""
-    pos = next(c for c in cands if c["label"] == 1)
-    better = sum(c[key] > pos[key] for c in cands)
-    ties = sum(c[key] == pos[key] for c in cands if c["label"] == 0)
-    return int(better + ties < k)
+    """Hit@k when ranking by key, ties broken at random (expected value), as in the evaluation."""
+    return hit_at_k(np.array([c[key] for c in cands], dtype=float), np.array([c["label"] for c in cands]), k)
 
 
 def build(args):

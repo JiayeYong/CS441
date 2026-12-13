@@ -1,9 +1,9 @@
 """Crawl r/changemyview.
 
-    python -m deltacoach.crawl list [--sources new,search-delta,top-year]
-    python -m deltacoach.crawl list-arctic --after 2026-01-01 --before 2026-07-01
-    python -m deltacoach.crawl threads [--after 2026-01-01] [--min-age-days 7] [--ids-file f]
-    python -m deltacoach.crawl parse
+    python -m deltacoach.data.crawl list [--sources new,search-delta,top-year]
+    python -m deltacoach.data.crawl list-arctic --after 2026-01-01 --before 2026-07-01
+    python -m deltacoach.data.crawl threads [--after 2026-01-01] [--min-age-days 7] [--ids-file f]
+    python -m deltacoach.data.crawl parse
 
 Reddit listings only reach ~1000 posts back, so older post ids come from
 Arctic Shift (list-arctic) or from an existing dataset (--ids-file);

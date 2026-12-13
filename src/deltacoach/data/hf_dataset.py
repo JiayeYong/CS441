@@ -1,16 +1,16 @@
 """Use the existing HF dataset simonycl/cmv_2017_2025 instead of crawling 2017-2025.
 
-    python -m deltacoach.hf_dataset download        # ~120 MB parquet
-    python -m deltacoach.hf_dataset check-parents   # Reddit /api/info: which replies are top-level
-    python -m deltacoach.hf_dataset build           # cleaned pairs -> data/processed/hf_pairs_*.parquet
-    python -m deltacoach.hf_dataset all
+    python -m deltacoach.data.hf_dataset download        # ~120 MB parquet
+    python -m deltacoach.data.hf_dataset check-parents   # Reddit /api/info: which replies are top-level
+    python -m deltacoach.data.hf_dataset build           # cleaned pairs -> data/processed/hf_pairs_*.parquet
+    python -m deltacoach.data.hf_dataset all
 
 Each row = one post + one OP-delta reply (positive) + one non-delta reply (negative).
 Known quirks (see README): negatives were picked with a lower score than the
 positive in 100% of rows, so upvotes are not a valid baseline on this data, and
 a few negatives are nested replies rather than top-level ones (check-parents).
 The post ids are also exported so the same posts can be re-crawled with
-`python -m deltacoach.crawl threads --ids-file ...` when there is time.
+`python -m deltacoach.data.crawl threads --ids-file ...` when there is time.
 """
 
 import argparse
