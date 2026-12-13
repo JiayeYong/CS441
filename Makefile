@@ -7,7 +7,7 @@ BASELINES = random length earliest upvotes_posthoc features_lr tfidf_lr
 REWRITE_MODELS = length features_lr tfidf_lr $(CE_MODELS) llm:qwen3-4b
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint format data crawl crawl-train pools train baselines eval-ce eval-llm ensemble rewrites report app all clean-results
+.PHONY: help setup test lint format data ids pdf crawl crawl-train pools train baselines eval-ce eval-llm ensemble rewrites report app all clean-results
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -41,6 +41,9 @@ pools:  ## Build 1+9 ranking pools from crawled posts
 
 data: crawl crawl-train pools  ## Full data pipeline
 
+ids:  ## Export the dataset ids (no text) to data_ids/
+	$(PY) -m deltacoach.data.export_ids
+
 # ---------------------------------------------------------------------------- train
 train:  ## Train the three cross-encoders (GPU)
 	$(PY) -m deltacoach.models.train_cross_encoder --run-name ce_base --model microsoft/deberta-v3-base --batch-pairs 8 --grad-accum 2 --epochs 2
@@ -71,6 +74,9 @@ report:  ## Summary tables + figures
 	$(PY) -m deltacoach.eval.analysis --model ce_ce_base
 
 all: data train baselines eval-ce eval-llm rewrites ensemble report  ## Everything, end to end
+
+pdf:  ## Render docs/report.md to docs/report.pdf (needs pandoc + xelatex)
+	cd docs && pandoc report.md -o report.pdf --pdf-engine=xelatex -V geometry:margin=2cm -V mainfont="Liberation Serif" -V sansfont="Liberation Sans" -V monofont="Liberation Mono" -V fontfamily=fontspec -V fontsize=10pt -V colorlinks=true
 
 app:  ## Launch the Gradio demo
 	$(PY) app/app.py
