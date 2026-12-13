@@ -47,9 +47,8 @@ def fit(models: list[str]) -> tuple[np.ndarray, dict[str, tuple[float, float]]]:
     d = v[models].to_numpy()
     x, y = np.r_[d, -d], np.r_[np.ones(len(d)), np.zeros(len(d))]
     w = LogisticRegression(fit_intercept=False).fit(x, y).coef_[0]
-    log.info(
-        f"weights on standardised scores: {{m: round(float(x), 3) for m, x in zip(models, w)}}; val pair acc {(d @ w > 0).mean():.4f}"
-    )
+    weights = {m: round(float(x), 3) for m, x in zip(models, w)}
+    log.info(f"weights on standardised scores: {weights}; val pair acc {(d @ w > 0).mean():.4f}")
     return w, stats
 
 
