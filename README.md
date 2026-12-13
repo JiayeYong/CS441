@@ -6,9 +6,9 @@ sentences help or hurt. CS 441 final project.
 
 * **Model**: DeBERTa-v3 cross-encoder that reads post + reply together, trained to rank
   Δ replies above non-Δ replies to the same post (pairwise logistic loss).
-* **Data**: 18k (post, Δ reply, non-Δ reply) pairs from 2017–2024 for training, a
-  2024–2025 hold-out, and a **self-built 2026 test set** crawled from Reddit
-  (1 Δ reply + 9 non-Δ replies per post, three negative-sampling settings) plus a
+* **Data**: everything is collected by our own crawler from the Reddit API —
+  11k (post, Δ reply, non-Δ reply) training pairs from 2022–2024, and a **self-built 2026
+  test set** (1 Δ reply + 9 non-Δ replies per post, three negative-sampling settings) plus a
   controlled-edit set (rude rewrites, evidence removed, post swapped, controls).
 * **Results**: full write-up in [`docs/report.md`](docs/report.md); all tables with CIs in
   [`results/summary.md`](results/summary.md). Model card: [`docs/model_card.md`](docs/model_card.md).
@@ -18,19 +18,23 @@ sentences help or hurt. CS 441 final project.
 Self-built 2026 test set (posts crawled after all training data; 1 real Δ reply + 9 non-Δ
 replies per post). Hit@3 = share of posts where the Δ reply is ranked in the top 3 (random = 0.30).
 
-| Model | 2024–25 pairs: pair acc | 2026 random: Hit@3 | 2026 OP-engaged: Hit@3 | 2026 length-matched: Hit@3 |
-|---|---:|---:|---:|---:|
-| Length (word count) | 0.712 | 0.588 | 0.589 | 0.391 |
-| Features + logistic regression | 0.714 | 0.593 | 0.596 | 0.427 |
-| LLM zero-shot (Qwen3-4B) | 0.663 | 0.530 | 0.534 | 0.428 |
-| **DeBERTa-v3-base cross-encoder** | **0.746** | **0.611** | **0.624** | **0.554** |
-| DeBERTa-base + LLM (fused on val) | 0.755 | 0.616 | 0.635 | 0.560 |
+| Model | 2026 random: Hit@3 | 2026 OP-engaged: Hit@3 | 2026 length-matched: Hit@3 |
+|---|---:|---:|---:|
+| Length (word count) | 0.588 | 0.589 | 0.391 |
+| TF-IDF + logistic regression | 0.607 | 0.612 | 0.474 |
+| Features + logistic regression | 0.593 | 0.601 | 0.458 |
+| LLM zero-shot (Qwen3-4B) | 0.530 | 0.534 | 0.428 |
+| DeBERTa-v3-base, reply only (ablation) | 0.624 | 0.629 | 0.524 |
+| **DeBERTa-v3-base cross-encoder** | **0.618** | **0.607** | **0.489** |
+| DeBERTa-base + LLM (fused on val) | 0.622 | 0.612 | 0.493 |
 
-* Meets the proposal's Hit@3 ≥ 0.50 target; beats the length baseline significantly when length is
-  controlled (+16 points) and on 2024–25 pairs, but not significantly on ordinary pools (+2 points).
-* Controlled edits show what the model does and does not use: it rewards evidence, but barely reads
-  the post and does not penalise rudeness. The LLM judge has the opposite profile; fusing the two
-  fixes the post blindness without hurting ranking. Details in the report.
+* Meets the proposal's Hit@3 ≥ 0.50 target with random and OP-engaged negatives (0.49 when length
+  is matched); beats the length baseline significantly only when length is controlled (+10 points),
+  and is statistically tied with TF-IDF and feature baselines.
+* Controlled edits show what the model does and does not use: it ignores the post (a reply-only
+  model is as good), and evidence removal does not lower its score more than random removal. The
+  LLM judge checks relevance; fusing the two fixes the post blindness without hurting ranking.
+  Details in the report.
 
 ![Hit@3 on the 2026 test pools](docs/figures/fig_pools_hit3.png)
 
@@ -43,10 +47,10 @@ make test                  # unit tests (CPU, no network)
 make app                   # Gradio demo at http://127.0.0.1:7860 (needs checkpoints/ce_base)
 ```
 
-Reproduce everything end to end (≈4 h on a 16 GB GPU slice, of which crawling ≈30 min and training ≈1.75 h):
+Reproduce everything end to end (≈5.5 h on a 16 GB GPU slice, of which crawling ≈3.5 h at the free-tier API rate and training ≈1 h):
 
 ```bash
-make data        # crawl 2026 posts, download + clean 2017-2025 pairs, build test pools
+make data        # crawl 2026 test posts and 2022-24 training posts, build pools and pairs
 make train       # DeBERTa-base, DeBERTa-base reply-only ablation, DeBERTa-small
 make baselines eval-ce eval-llm
 make rewrites    # controlled-edit test set (rule-based + local LLM rewrites) and scoring
@@ -67,7 +71,7 @@ src/deltacoach/
     crawl.py               list posts, fetch + cache threads, parse  (deltacoach-crawl)
     labels.py              OP-awarded Δ detection from DeltaBot confirmations
     text.py                leakage cleaning ("Edit: thanks for the Δ", mod footers)
-    hf_dataset.py          existing 2017–2025 dataset: download, top-level check, clean
+    train_pairs.py         (post, Δ reply, non-Δ reply) training pairs from the training crawl
     pools.py               1+k ranking pools: random / OP-engaged / length-matched
     rewrites.py            controlled-edit test set
   models/
@@ -95,6 +99,7 @@ Generated artifacts (`data/`, `checkpoints/`, `results/predictions/`) are not tr
 
 Reddit content is used for non-commercial academic research under the Reddit Data API
 terms. Raw post/comment text is not redistributed; to share the dataset, share post and
-comment ids and re-crawl. The 2017–2025 pairs come from the public Hugging Face dataset
-[`simonycl/cmv_2017_2025`](https://huggingface.co/datasets/simonycl/cmv_2017_2025);
-see [`docs/data_card.md`](docs/data_card.md) for how it was verified and cleaned.
+comment ids and re-crawl. Comment trees and labels come from the Reddit Data API through our
+crawler; post ids older than Reddit's listings reach (2022–2024) are found with the
+[Arctic Shift](https://arctic-shift.photon-reddit.com) archive search. See
+[`docs/data_card.md`](docs/data_card.md) for crawl statistics and cleaning.

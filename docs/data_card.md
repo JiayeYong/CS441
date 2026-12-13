@@ -4,42 +4,59 @@ All data comes from r/changemyview (CMV). A reply "earns a Δ" when the original
 (OP) awards a delta in a direct reply to it and DeltaBot confirms it
 (`Confirmed: 1 delta awarded to /u/...`). Deltas awarded by other users do not count.
 
+All data is collected by our crawler (`deltacoach.data.crawl`): comment trees come from the
+official Reddit Data API (free tier, OAuth, ~100 requests/min) and labels from our own pipeline.
+
 | Split | Period | Source | Unit | Size (after cleaning) |
 |---|---|---|---|---|
-| train | 2017-01 → 2024-05 | HF `simonycl/cmv_2017_2025` (train) | (post, Δ reply, non-Δ reply) | 16,466 pairs |
-| val | same period, 10 % of posts | same | pair | 1,829 pairs |
-| hf_test | 2024-06 → 2025-12 | HF `simonycl/cmv_2017_2025` (test) | pair | 3,875 pairs |
-| **test (self-built)** | 2026-01 → 2026-12 | Reddit API crawl (this repo) | 1 Δ + 9 non-Δ top-level replies | see below |
-| rewrites (self-built) | 2026 | edits of real Δ replies from the test pools | (original, edited) | see below |
+| train | 2022-01 → 2024-05 | our crawl (`--tag train`) | (post, Δ reply, non-Δ reply) | 10,320 pairs (2,570 posts) |
+| val | same period, ~10 % of posts (hash of post id) | same | pair | 1,153 pairs (286 posts) |
+| **test (self-built)** | 2026-01 → 2026-12 | our crawl | 1 Δ + 9 non-Δ top-level replies | see §2 |
+| rewrites (self-built) | 2026 | edits of real Δ replies from the test pools | (original, edited) | see the report §3.2 |
 
-Every split is strictly later than the one before it, so no post or reply appears in two splits.
+Training and test posts are 19 months apart, so no post or reply appears in two splits.
 
-## 1. Existing dataset (2017–2025): what we verified and changed
+## 1. Training crawl (2022-01 → 2024-05)
 
-The HF dataset has one row per post: one Δ reply ("positive"), one non-Δ reply
-("negative"), post title/body/timestamp and comment ids. Its card does not describe how
-it was built, so we checked it against Reddit:
+Reddit's own listings reach back only ~1,000 posts, so older post ids are found with the
+[Arctic Shift](https://arctic-shift.photon-reddit.com) archive search (no account needed), filtered
+server-side to the "Delta(s) from OP" flair, which DeltaBot sets on a post once OP has awarded a
+delta. Only the ids are taken from the archive: every comment tree is then fetched from the Reddit
+API with the same code as the test crawl (§2), and labelled with the same rules.
 
-* **Labels are correct.** For sampled posts, the positive is exactly the comment that
-  DeltaBot confirmed, and the awarder is the OP.
-* **Not all replies are top-level.** Looking up every comment id with Reddit's
-  `/api/info`, 6,913 train negatives (27 %) and 1,494 train positives (5.8 %) are nested
-  replies inside a conversation rather than direct replies to the post. Our task and our
-  test set are about direct replies, so these rows are dropped (`keep=False`):
-  25,962 → 18,295 train pairs, 5,427 → 3,875 test pairs.
-* **Negatives were selected by score.** In 100 % of rows the positive has a higher
-  final score than the negative. Upvotes are therefore not a usable baseline on this data
-  (they would score 100 %), and the model never sees scores.
-* **Length bias.** The Δ reply is longer than the non-Δ reply in 71.8 % of kept train
-  pairs (70.0 % in hf_test); median 165 vs 107 words. "Pick the longer reply" is a strong
-  baseline that every model must beat.
-* 4,793 of the 62,778 referenced comments have since been deleted or removed on Reddit;
-  their text is still in the dataset and is kept.
+```
+make crawl-train   # list ids -> fetch threads -> parse -> build pairs
+```
+
+Crawl of 2026-12-13 (1.8 h with two workers sharing the API budget, 0 failures):
+
+| | count |
+|---|---|
+| Δ-flaired post ids listed, 2022-01-01 → 2024-05-31 | 9,925 |
+| … with ≥10 comments and not removed at archive time → threads fetched | 8,459 |
+| comments fetched (median 98 per thread), API calls | 1,403,373, 10,387 |
+| post later deleted or removed, or OP's account deleted (OP's deltas cannot be verified) | 3,669 |
+| no OP Δ on a usable direct reply (the Δ went to a nested reply, or the reply was deleted or < 10 words) | 1,925 |
+| no usable negative | 9 |
+| **posts with pairs** | **2,856** |
+
+**Pairs.** Each post contributes up to 2 Δ replies, each paired with 3 random non-Δ direct
+replies of the same post (≥10 words; ambiguous replies are never negatives, as in §4):
+11,473 pairs. Negatives are **not** selected by score: the Δ reply has the higher final score
+in 74.6 % of pairs, so the upvote reference rule can be evaluated on val too.
+
+**Length bias.** The Δ reply is longer than the non-Δ reply in 70.8 % of pairs; median 146 vs
+73 words. "Pick the longer reply" is a strong baseline that every model must beat.
+
+**Selection.** Only posts whose OP awarded at least one delta are crawled (a post without one
+gives no positive pair). 43 % of the fetched threads are lost because OP later deleted the post
+or the account; the archive still holds some of that text, but we use only what Reddit serves
+today, as for the test set. Training starts in 2022 to keep the crawl to a few hours at the
+free-tier rate (~1 s per thread).
 
 ## 2. Self-built 2026 test set (crawled)
 
-`deltacoach.data.crawl` collects posts with the Reddit Data API (free tier, OAuth,
-~100 requests/min):
+The test crawl uses the Reddit API listings directly:
 
 * Post ids: `/r/changemyview/new` (reaches back to 2026-07), `/top?t=year` (popular posts
   from 2026-01 onward) and a search for the "Delta(s) from OP" flair. Posts younger than
@@ -82,7 +99,7 @@ Simple rules on the pools (Hit@3, random = 0.30): pick the longest reply 0.59 / 
 
 ## 4. Ambiguous replies are never negatives
 
-In the test pools, a non-Δ reply is excluded from the negatives if it received a Δ from a
+In the training pairs and the test pools, a non-Δ reply is excluded from the negatives if it received a Δ from a
 user other than OP, if OP typed a Δ under it without a DeltaBot confirmation, or if OP
 awarded a Δ somewhere in its sub-thread. Replies shorter than 10 words are dropped.
 
