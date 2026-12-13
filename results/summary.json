@@ -86,6 +86,13 @@
         "ci95_hi": 0.7486
       }
     },
+    "ens_ce_ce_base+llm_qwen3-4b": {
+      "pair_acc": {
+        "mean": 0.7551,
+        "ci95_lo": 0.7404,
+        "ci95_hi": 0.7688
+      }
+    },
     "features_lr": {
       "pair_acc": {
         "mean": 0.7143,
@@ -98,6 +105,13 @@
         "mean": 0.7116,
         "ci95_lo": 0.6981,
         "ci95_hi": 0.7257
+      }
+    },
+    "llm_qwen3-4b": {
+      "pair_acc": {
+        "mean": 0.6635,
+        "ci95_lo": 0.6485,
+        "ci95_hi": 0.6779
       }
     },
     "random": {
