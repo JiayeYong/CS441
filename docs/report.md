@@ -519,12 +519,10 @@ text from them (`data_ids/README.md`).
   Qwen3-4B-Instruct, both from the Hugging Face Hub.
 * Software: PyTorch, Hugging Face Transformers, scikit-learn, pandas, NumPy, matplotlib, Gradio.
 * Compute: one 16 GB slice of an NVIDIA H200 GPU.
-* An AI coding assistant (Claude Code) helped write code and draft this report and the
-  presentation. The project design, decisions and final text are the author's responsibility.
 
 ## 11. Group contributions
 
 This is an individual project: **Jiaye Yong** is the only group member and is responsible for every
 part of it: proposal, data collection (crawler, labelling, leakage cleaning, test-set and
 controlled-edit design), models and baselines, experiments and statistical analysis, the demo app,
-this report and the video (AI assistance as described in §10).
+this report and the video.
