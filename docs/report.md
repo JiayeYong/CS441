@@ -519,9 +519,8 @@ text from them (`data_ids/README.md`).
   Qwen3-4B-Instruct, both from the Hugging Face Hub.
 * Software: PyTorch, Hugging Face Transformers, scikit-learn, pandas, NumPy, matplotlib, Gradio.
 * Compute: one 16 GB slice of an NVIDIA H200 GPU.
-* An AI coding assistant (Claude Code) helped write code and draft this report; the course
-  restricts AI use only for the video and slides, which were made without AI. The project design,
-  decisions and final text are the author's responsibility.
+* An AI coding assistant (Claude Code) helped write code and draft this report and the
+  presentation. The project design, decisions and final text are the author's responsibility.
 
 ## 11. Group contributions
 
